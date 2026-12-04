@@ -318,16 +318,41 @@ def main() -> int:
                    "security Refresh checks: completed")
         security.tabs.setCurrentIndex(1)
         pump(app, 250)
-        if security.startup_table.rowCount():
-            security.startup_table.selectRow(0)
-            pump(app, 100)
+
+        def pick_security_row(table, entries) -> bool:
+            for row in range(table.rowCount()):
+                item = table.item(row, 0)
+                idx = item.data(Qt.UserRole + 10) if item else None
+                if idx is not None and entries[idx].executable:
+                    table.selectRow(row)
+                    pump(app, 100)
+                    return True
+            return False
+
+        if pick_security_row(security.startup_table, security._startup):
             click(app, security.startup_open, "security startup Show folder", flow)
+        if security.startup_sig.isEnabled():
+            before = security.startup_detail.toPlainText()
+            if click(app, security.startup_sig, "security startup Check digital signature", flow):
+                flow.check(until(app, lambda: security.startup_detail.toPlainText() != before, 30),
+                           "security startup signature: result appended")
+        elif sys.platform == "win32":
+            flow.check(False, "security startup signature: enabled on Windows")
+        else:
+            flow.check(True, "security startup signature: Windows-only (unavailable)")
         security.tabs.setCurrentIndex(2)
         pump(app, 250)
-        if security.proc_table.rowCount():
-            security.proc_table.selectRow(0)
-            pump(app, 100)
+        if pick_security_row(security.proc_table, security._processes):
             click(app, security.proc_open, "security process Show folder", flow)
+        if security.proc_sig.isEnabled():
+            before = security.proc_detail.toPlainText()
+            if click(app, security.proc_sig, "security process Check digital signature", flow):
+                flow.check(until(app, lambda: security.proc_detail.toPlainText() != before, 30),
+                           "security process signature: result appended")
+        elif sys.platform == "win32":
+            flow.check(False, "security process signature: enabled on Windows")
+        else:
+            flow.check(True, "security process signature: Windows-only (unavailable)")
         flow.check(len(OPENED) >= 3, "security folder buttons: open requests recorded")
 
         # --------------------------------------------------------------- monitor

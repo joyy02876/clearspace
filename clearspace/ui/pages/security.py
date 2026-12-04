@@ -28,7 +28,6 @@ class SecurityPage(Page):
         self._startup: list[StartupEntry] = []
         self._processes: list[ProcessInfo] = []
         self._loaded_at = 0.0
-        self._sig_target: tuple[str, str] | None = None
         v = QVBoxLayout(self)
         v.setContentsMargins(26, 22, 26, 22)
         v.setSpacing(14)
@@ -270,7 +269,6 @@ class SecurityPage(Page):
         if idx is None or idx >= len(self._startup):
             return
         entry = self._startup[idx]
-        self._sig_target = ("startup", entry.executable)
         lines = [
             entry.name,
             "",
@@ -305,7 +303,6 @@ class SecurityPage(Page):
         if idx is None or idx >= len(self._processes):
             return
         process = self._processes[idx]
-        self._sig_target = ("process", process.executable)
         started = time.strftime("%Y-%m-%d %H:%M", time.localtime(process.created_at)) \
             if process.created_at else "unknown"
         lines = [
@@ -333,12 +330,22 @@ class SecurityPage(Page):
             open_containing_folder(self._processes[idx].executable)
 
     def _check_signature(self, kind: str) -> None:
-        if self._sig_target is None or self._sig_target[0] != kind:
-            return
-        path = self._sig_target[1]
+        if kind == "startup":
+            row = self.startup_table.currentRow()
+            item = self.startup_table.item(row, 0) if row >= 0 else None
+            idx = item.data(Qt.UserRole + 10) if item else None
+            path = self._startup[idx].executable \
+                if idx is not None and idx < len(self._startup) else ""
+            detail = self.startup_detail
+        else:
+            row = self.proc_table.currentRow()
+            item = self.proc_table.item(row, 0) if row >= 0 else None
+            idx = item.data(Qt.UserRole + 10) if item else None
+            path = self._processes[idx].executable \
+                if idx is not None and idx < len(self._processes) else ""
+            detail = self.proc_detail
         if not path:
             return
-        detail = self.startup_detail if kind == "startup" else self.proc_detail
         detail.append("\nChecking signature…")
 
         def work():

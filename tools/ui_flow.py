@@ -230,11 +230,25 @@ def main() -> int:
         flow.check(until(app, lambda: apps.refresh_btn.isEnabled(), 30),
                    "applications Refresh inventory: completed")
         if apps.table.rowCount():
-            apps.table.selectRow(0)
-            pump(app, 150)
+            def pick_app(predicate) -> bool:
+                for row in range(apps.table.rowCount()):
+                    item = apps.table.item(row, 0)
+                    idx = item.data(Qt.UserRole + 10) if item else None
+                    if idx is not None and predicate(apps._apps[idx]):
+                        apps.table.selectRow(row)
+                        pump(app, 150)
+                        return True
+                return False
+
             opened_before = len(OPENED)
-            click(app, apps.install_btn, "applications Open install location", flow)
-            click(app, apps.data_btn, "applications Open data folder", flow)
+            if pick_app(lambda a: bool(a.app.install_location)):
+                click(app, apps.install_btn, "applications Open install location", flow)
+            else:
+                flow.check(False, "applications install location: available on a row")
+            if pick_app(lambda a: any(x.kind == "data" for x in a.associations)):
+                click(app, apps.data_btn, "applications Open data folder", flow)
+            else:
+                flow.check(False, "applications data folder: available on a row")
             flow.check(len(OPENED) >= opened_before + 1,
                        "applications folder buttons: open requests recorded")
 

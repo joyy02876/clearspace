@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag }}
+          ref: ${{ github.event.inputs.tag || github.ref }}
 
       - uses: actions/setup-python@v5
         with:
@@ -50,16 +50,83 @@ jobs:
           $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ github.event.inputs.tag }}" } else { "$env:GITHUB_REF_NAME" }
           Compress-Archive -Path dist/CLEARSPACE -DestinationPath "dist/CLEARSPACE-$tag-windows.zip"
 
-      - name: Publish GitHub release
-        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clearspace-windows
+          path: dist/*.zip
+          if-no-files-found: error
+
+  macos:
+    name: macOS build (arm64)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Confirm runner architecture
+        run: test "$(uname -m)" = "arm64"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt pyinstaller
+
+      - name: Run tests
+        run: python -m pytest -q
+
+      - name: Build demo database
+        run: python tools/make_demo.py --reset
+
+      - name: Run the full desktop flow
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python tools/ui_flow.py
+
+      - name: Build app bundle
+        run: |
+          pyinstaller --noconfirm --clean --windowed --name CLEARSPACE \
+            --osx-bundle-identifier com.joyy02876.clearspace main.py
+
+      - name: Sign and package app
+        run: |
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          rm -rf /tmp/clearspace-release
+          mkdir -p /tmp/clearspace-release
+          ditto --norsrc --noextattr dist/CLEARSPACE.app /tmp/clearspace-release/CLEARSPACE.app
+          xattr -cr /tmp/clearspace-release/CLEARSPACE.app
+          codesign --force --deep --sign - /tmp/clearspace-release/CLEARSPACE.app
+          codesign --verify --deep --strict /tmp/clearspace-release/CLEARSPACE.app
+          ditto -c -k --sequesterRsrc --keepParent /tmp/clearspace-release/CLEARSPACE.app \
+            "dist/CLEARSPACE-$tag-macos-arm64.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clearspace-macos
+          path: dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish both archives
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ github.event.inputs.tag }}" } else { "$env:GITHUB_REF_NAME" }
-          if (gh release view $tag 2>$null) {
-            gh release upload $tag "dist/CLEARSPACE-$tag-windows.zip" --clobber
-          } else {
-            gh release create $tag "dist/CLEARSPACE-$tag-windows.zip" `
-              --title "CLEARSPACE $tag" `
-              --notes "READ-ONLY desktop build. Unzip and run CLEARSPACE.exe. No installer, no delete path, no files are modified or executed. Windows-only checks (Defender status, Authenticode signatures) are the only system integrations; other pages are cross-platform."
-          }
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" \
+            --title "CLEARSPACE $TAG" \
+            --notes "READ-ONLY desktop builds for Windows x64 and macOS arm64. Unzip the matching archive: run CLEARSPACE.exe on Windows, or move CLEARSPACE.app to Applications and right-click Open on macOS. The macOS app is ad-hoc signed but not notarized. There is no delete, move, rename or execute path, and no information is sent anywhere."
+          gh release upload "$TAG" artifacts/*.zip --clobber

@@ -107,30 +107,38 @@ run headless; neither is a substitute for using the app. The test suite uses syn
 ## Deployment
 
 CLEARSPACE is a native PySide6 desktop application. **There is no browser, WebAssembly or hosted
-build, and no simulator.** The deployed artifact is a Windows executable attached to a GitHub
-release; the source and CI live in this repository.
+build, and no simulator.** Each GitHub release carries two desktop artifacts:
+
+- `CLEARSPACE-<tag>-windows.zip` — Windows x64 executable
+- `CLEARSPACE-<tag>-macos-arm64.zip` — macOS Apple Silicon app bundle
 
 - **CI** (`.github/workflows/ci.yml`) runs the test suite on Ubuntu and Windows, then on Windows
   builds the demo database, renders every page and runs the full desktop flow.
-- **Release** (`.github/workflows/release.yml`) runs on a `v*` tag: tests, then a PyInstaller
-  windowed build, then a `CLEARSPACE-<tag>-windows.zip` release asset.
+- **Release** (`.github/workflows/release.yml`) runs on a `v*` tag. It tests and builds both
+  platforms, runs the full desktop flow on macOS, signs the app bundle ad hoc, and publishes both
+  archives only after both builds pass.
 
 To publish a new version, bump the version, commit, then push a tag:
 
 ```
-git tag v0.4.0
-git push origin v0.4.0
+git tag v0.4.1
+git push origin v0.4.1
 ```
 
-Windows-only integrations (Defender status, Authenticode signatures) are claimed only where they
-run. The macOS development environment cannot execute the Windows packager or those checks; the
-Windows CI job is the verification path for both.
+On macOS, unzip the archive, move `CLEARSPACE.app` to Applications, and right-click → Open the
+first time. The app is ad-hoc signed but not notarized because no Apple Developer certificate is
+used, so Gatekeeper may ask for confirmation. Only the arm64 (Apple Silicon) bundle is published.
 
-To build locally on Windows:
+Windows-only integrations (Defender status, Authenticode signatures) are claimed only where they
+run and are exercised by Windows CI. Build locally on either platform:
 
 ```
 pip install -r requirements.txt pyinstaller
+# Windows
 pyinstaller --noconfirm --clean --windowed --name CLEARSPACE main.py
+# macOS
+pyinstaller --noconfirm --clean --windowed --name CLEARSPACE \
+  --osx-bundle-identifier com.joyy02876.clearspace main.py
 ```
 
 ## Data and privacy
